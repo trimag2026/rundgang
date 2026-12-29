@@ -17,8 +17,8 @@ label{display:block;font-weight:600;margin:0 0 4px}
 input[type=text],textarea{width:100%;border:1.5px solid #7c8aa0;border-radius:8px;background:#fff;padding:12px;min-height:50px}
 textarea{min-height:76px;resize:vertical;display:block}
 .schild{background:var(--blau);color:#fff;border-radius:9px;border:3px solid #fff;box-shadow:0 0 0 2px var(--blau);font-weight:700;display:grid;place-items:center;font-variant-numeric:tabular-nums}
-.hauskopf{display:grid;grid-template-columns:108px 1fr;gap:14px;align-items:end;margin:6px 2px 16px}
-.hauskopf input.schild{background:var(--blau);color:#fff;border:3px solid #fff;border-radius:9px;height:88px;min-height:88px;font-size:36px;text-align:center;padding:0;width:104px;margin:2px}
+.hauskopf{display:grid;grid-template-columns:116px 1fr;gap:12px;align-items:start;margin:6px 2px 16px}
+.hauskopf input.schild{background:var(--blau);color:#fff;border:3px solid #fff;border-radius:9px;height:88px;min-height:88px;font-size:36px;text-align:center;padding:0;width:112px;margin:2px}
 .hauskopf input.schild::placeholder{color:#c6d5f2;font-size:22px}
 .kacheln{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kachel{position:relative;min-height:84px;border:1.5px solid var(--linie);border-radius:10px;background:var(--flaeche);text-align:left;padding:10px 12px;font-weight:600;display:flex;flex-direction:column;justify-content:space-between;line-height:1.2}

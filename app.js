@@ -32,7 +32,7 @@ const setzM=m=>tx('medien','readwrite',t=>t.objectStore('medien').put(m));
 let G={lauf:null,abschnitte:[],zaehler:{haus:0,umgebung:0},paket:0,geloescht:[],geaendert:false}; // Grunddaten
 let E=[],M=[];              // Einträge, Medien
 let A={name:'start'};       // Ansicht
-let ordner=null,ordnerStatus='keiner',ordnerFehler=''; // keiner | fragen | bereit | fehler
+let ordner=null,ordnerStatus='keiner',ordnerFehler=localStorage.getItem('ordnerFehler')||''; // keiner | fragen | bereit | fehler
 let formular={strasse:'Bölschestraße',seite:'Westseite',richtung:'nach Norden'};
 let position=null,installFrage=null,urls=[];
 const kannOrdner=()=>'showDirectoryPicker'in window;
@@ -135,9 +135,10 @@ function uebersicht(){
     abschnitte:G.abschnitte.map(a=>{const l=sortiert(a.id);return{strasse:a.strasse,seite:a.seite,richtung:a.richtung,begonnen:a.begonnen,
       eintraege:l.filter(e=>!leer(e)).map((e,i,li)=>{const nachbar=(s)=>{for(let k=i+s;li[k];k+=s)if(li[k].typ==='haus')return{id:li[k].id,hausnummer:li[k].nr,name:li[k].name};return null};
         const d={platz:i+1,id:e.id,typ:e.typ,hausnummer:e.nr||'',name:e.name||'',notiz:e.notiz||'',sprachnotizen:ton(e,m=>!m.laden&&!m.foto),fotos:foto(e,m=>!m.laden)};
-        if(e.typ==='haus')d.laeden=e.laeden.map(x=>({name:x.name,notiz:x.notiz,sprachnotizen:ton(e,m=>m.laden===x.id&&!m.foto),fotos:foto(e,m=>m.laden===x.id)}));
+        if(e.typ==='haus')d.laeden=e.laeden.filter(x=>x.name||x.notiz||medien(e.id,m=>m.laden===x.id).length).map(x=>({name:x.name,notiz:x.notiz,sprachnotizen:ton(e,m=>m.laden===x.id&&!m.foto),fotos:foto(e,m=>m.laden===x.id)}));
         d.haus_davor=nachbar(-1);d.haus_danach=nachbar(1);return d})}}),
-    geloescht:G.geloescht}}
+    geloescht:G.geloescht,
+    sicherung:{ordner_moeglich:kannOrdner(),ordner_status:ordnerStatus,ordner_fehler:ordnerFehler,browser:navigator.userAgent}}}
 function alsText(u){let t=`# ${u.rundgang}\nStand ${u.stand}\n`;const fl=(l,ein='')=>l.map(f=>`${ein}- Foto ${f.bezeichnung}: ${f.datei}${f.notiz?' ('+f.notiz+')':''}\n${f.sprachnotizen.map(s=>`${ein}  - Ton: ${s.datei}\n`).join('')}`).join('');const tl=(l,ein='')=>l.map(s=>`${ein}- Ton: ${s.datei} (${s.sekunden??'?'} s)\n`).join('');
   for(const a of u.abschnitte){t+=`\n## ${a.strasse}, ${a.seite}, ${a.richtung}\n`;for(const e of a.eintraege){t+=`\n### ${e.platz}. ${e.typ==='haus'?'Haus '+(e.hausnummer||'ohne Nummer'):'Umgebung'}${e.name?', '+e.name:''} [${e.id}]\n${e.notiz?e.notiz+'\n':''}${tl(e.sprachnotizen)}${fl(e.fotos)}`;for(const l of e.laeden||[])t+=`- Laden: ${l.name||'ohne Namen'}${l.notiz?' ('+l.notiz+')':''}\n${tl(l.sprachnotizen,'  ')}${fl(l.fotos,'  ')}`}}return t}
 
@@ -159,7 +160,7 @@ async function sichernEinmal(opt){
         try{for(const n of['uebersicht.json','uebersicht-kopie.json'])await schreib(wurzel,n,new Blob([JSON.stringify(u,null,1)]));await schreib(wurzel,'UEBERSICHT.md',new Blob([alsText(u)]))}catch(f){G.geaendert=true;throw f}
         await setzG()}
       ordnerFehler='';return}
-    catch(f){console.error(f);ordnerStatus=f.name==='NotAllowedError'?'fragen':'fehler';ordnerFehler=String(f.message||f);
+    catch(f){console.error(f);ordnerStatus=f.name==='NotAllowedError'?'fragen':'fehler';ordnerFehler=`${f.name}: ${f.message||f}`;
       melde('Der Handy-Ordner ist nicht erreichbar. Ich lege stattdessen ZIP-Pakete ab.',true);if(A.name!=='foto')zeichne()}}
   if(opt.paket||offen().filter(m=>m.kind==='foto').length>=PAKET_AB)await pakete(opt.alles)}
 
@@ -181,14 +182,16 @@ function zip(teile){ // unkomprimiert, JPEG ist es schon
   const zl=zentral.reduce((s,x)=>s+x.byteLength,0),e=new DataView(new ArrayBuffer(22));[[0,0x06054b50,4],[8,teile.length,2],[10,teile.length,2],[12,zl,4],[16,pos,4]].forEach(([o,v,b])=>b===4?e.setUint32(o,v,true):e.setUint16(o,v,true));
   return new Blob([...aus,...zentral,e.buffer],{type:'application/zip'})}
 
-async function ordnerWaehlen(){try{const h=await window.showDirectoryPicker({id:'rundgang',mode:'readwrite'});
-    if(h.requestPermission&&await h.requestPermission({mode:'readwrite'})!=='granted')throw new Error('keine Schreiberlaubnis');
+async function ordnerWaehlen(){let schritt='Auswahl';try{const h=await window.showDirectoryPicker({id:'rundgang',mode:'readwrite'});
+    // Auf Android kann die Nachfrage scheitern, obwohl Schreiben geht: die Schreibprobe entscheidet
+    schritt='Erlaubnis';let e='';try{e=await h.queryPermission({mode:'readwrite'});if(e!=='granted')e=await h.requestPermission({mode:'readwrite'})}catch(f){console.warn(f)}
+    if(e==='denied')throw new Error('keine Schreiberlaubnis');schritt='Schreibprobe';
     const p=await h.getDirectoryHandle('Rundgang-Test',{create:true});await schreib(p,'test.txt',new Blob(['ok']));await p.removeEntry('test.txt');await h.removeEntry('Rundgang-Test').catch(()=>{});
     await kvSetz('ordner',h);
     // Neuer Ordner: alles, was noch da ist, auch dorthin schreiben
     for(const m of M)if(m.gesichert){m.gesichert=null;await setzM(m)}
-    ordner=h;ordnerStatus='bereit';ordnerFehler='';G.geaendert=!!E.length;melde('Ordner ist bereit. Ab jetzt sichert die App jedes Foto sofort.');if(G.lauf)sichern()}
-  catch(f){if(f.name!=='AbortError'){console.error(f);ordnerFehler=String(f.message||f);melde('In diesen Ordner kann die App nicht schreiben. Bitte einen anderen wählen oder ohne Ordner starten.',true)}}zeichne()}
+    ordner=h;ordnerStatus='bereit';ordnerFehler='';localStorage.removeItem('ordnerFehler');G.geaendert=!!E.length;melde('Ordner ist bereit. Ab jetzt sichert die App jedes Foto sofort.');if(G.lauf)sichern()}
+  catch(f){if(f.name!=='AbortError'){console.error(f);ordnerFehler=`${schritt}: ${f.name}: ${f.message||f}`;localStorage.setItem('ordnerFehler',ordnerFehler);melde('In diesen Ordner kann die App nicht schreiben. Bitte einen anderen wählen oder ohne Ordner starten.',true)}}zeichne()}
 async function ordnerWieder(){try{if(await ordner.requestPermission({mode:'readwrite'})==='granted'){ordnerStatus='bereit';G.geaendert=true;melde('Ordner wieder verbunden');sichern()}}catch(f){console.error(f);melde('Bitte den Ordner neu auswählen.',true)}zeichne()}
 
 /* ---------- Einträge ---------- */
@@ -240,7 +243,7 @@ const ANSICHT={
     return[h,`<button class="knopf" data-a="umgebung">Umgebung</button><button class="knopf voll" style="grid-column:2/-1" data-a="neueshaus">Neues Haus</button>`]},
   eintrag(){const e=eintrag(A.id);if(!e){A={name:'liste'};return ANSICHT.liste()}
     const haus=e.typ==='haus',l=sortiert(e.abschnitt),hatNaechstes=l.slice(l.indexOf(e)+1).some(x=>x.typ==='haus');let h=hinweise();
-    if(haus)h+=`<div class="hauskopf"><input class="schild" type="text" inputmode="numeric" data-f="nr" value="${esc(e.nr)}" placeholder="Nr." aria-label="Hausnummer" autocomplete="off"><div><label for="name">Name, falls bekannt</label><input id="name" type="text" data-f="name" value="${esc(e.name)}" autocomplete="off"></div></div>`;
+    if(haus)h+=`<div class="hauskopf"><div><label for="nr">Hausnummer</label><input id="nr" class="schild" type="text" inputmode="numeric" data-f="nr" value="${esc(e.nr)}" placeholder="Nr. ?" autocomplete="off"></div><div><label for="name">Name (freiwillig)</label><input id="name" type="text" data-f="name" value="${esc(e.name)}" autocomplete="off"></div></div>`;
     else{const i=l.indexOf(e),v=l.slice(0,i).reverse().find(x=>x.typ==='haus'),n=l.slice(i+1).find(x=>x.typ==='haus');h+=`<h1>Umgebung</h1><p class="klein">${v?'Nach '+esc(titel(v)):'Vor dem ersten Haus'}${n?', vor '+esc(titel(n)):''}</p><label for="name">Was ist zu sehen?</label><input id="name" type="text" data-f="name" value="${esc(e.name)}" autocomplete="off"><div class="abstand"></div>`}
     h+=kacheln(e,tauschFuer(e))+bilder(medien(e.id,m=>m.kind==='foto'&&!m.laden));
     h+=`<button class="knopf sprich abstand" data-a="sprich">${haus?'Zum Haus sprechen':'Dazu sprechen'}</button>${toene(medien(e.id,m=>m.kind==='ton'&&!m.laden&&!m.foto))}
